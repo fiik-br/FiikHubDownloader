@@ -1,5 +1,7 @@
 # FiikHubDownloader
 
+[![English](https://img.shields.io/badge/README-English-blue?logo=googletranslate&logoColor=white)](README.en.md)
+
 Aplicativo desktop Linux para baixar o áudio de vídeos do YouTube e convertê-lo
 para MP3, M4A, FLAC, OGG ou WAV. Interface em GTK4 + libadwaita, download com
 `yt-dlp` e conversão com `ffmpeg`.
