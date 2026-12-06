@@ -1,0 +1,7 @@
+# PyGObject (gi, GTK4/libadwaita) NÃO deve ser instalado via pip no Linux —
+# ele vem do pacote do sistema (python-gobject no Arch).
+# yt-dlp pode vir do sistema ou, em último caso, deste arquivo (via install.sh).
+yt-dlp>=2024.0.0
+
+# Embutir capa em FLAC/OGG.
+mutagen>=1.47.0

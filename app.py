@@ -1,0 +1,623 @@
+#!/usr/bin/env python3
+"""FiikHubDownloader — interface GTK4/libadwaita."""
+
+import os
+import shutil
+import subprocess
+import sys
+import threading
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, GLib, Gio, Gtk
+
+from downloader import AUDIO_QUALITY, AudioDownloader, is_valid_youtube_url
+
+APP_ID = "com.github.fiikbr.FiikHubDownloader"
+APP_TITLE = "FiikHubDownloader"
+
+QUALITY_LABELS = ("128 kbps", "192 kbps", "256 kbps", "320 kbps")
+FORMAT_LABELS = ("MP3", "M4A", "FLAC", "OGG", "WAV")
+BROWSER_LABELS = ("Nenhum", "Firefox", "Chrome", "Chromium", "Brave",
+                  "Edge", "Opera", "Vivaldi")
+
+STATUS_LABELS = {
+    "waiting": "Aguardando download…",
+    "info": "Obtendo informações…",
+    "downloading": "Baixando…",
+    "converting": "Convertendo áudio…",
+    "done": "Concluído",
+    "error": "Erro",
+    "cancelled": "Download cancelado",
+}
+
+
+class QueueItem:
+    """Um download aguardando (ou em andamento) na fila."""
+
+    def __init__(self, url, playlist, quality, fmt, browser, cookiefile):
+        self.url = url
+        self.playlist = playlist
+        self.quality = quality
+        self.fmt = fmt
+        self.browser = browser
+        self.cookiefile = cookiefile
+        self.selected = None
+        self.row = None
+
+
+class Window(Adw.ApplicationWindow):
+    def __init__(self, app, downloader):
+        super().__init__(application=app, title=APP_TITLE)
+        self.set_default_size(560, 540)
+        self.set_resizable(True)
+
+        self._downloader = downloader
+        self._alive = True
+        self._downloading = False
+        self._output_dir = os.path.expanduser("~/Downloads")
+        self._cookiefile = None
+        self._cookie_mode = "auto"  # "auto" (navegador) ou "file" (.txt)
+        self._queue = []
+        self._fetching_playlist = False
+        self._playlist_dialog = None
+
+        self._build_ui()
+        self.connect("close-request", self._on_close_request)
+
+
+    def _build_ui(self):
+        toolbar = Adw.ToolbarView()
+        toolbar.add_top_bar(self._build_header())
+
+        clamp = Adw.Clamp(maximum_size=640)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        box.set_margin_top(28)
+        box.set_margin_bottom(28)
+        box.set_margin_start(24)
+        box.set_margin_end(24)
+
+        title = Gtk.Label(label=APP_TITLE, css_classes=["title-1"], xalign=0)
+        box.append(title)
+
+        subtitle = Gtk.Label(
+            label="Cole a URL de um vídeo do YouTube para baixar o áudio em MP3.",
+            css_classes=["dim-label"],
+            wrap=True,
+            xalign=0,
+        )
+        box.append(subtitle)
+
+        url_label = Gtk.Label(label="URL do YouTube", css_classes=["heading"], xalign=0)
+        box.append(url_label)
+
+        self._url_entry = Gtk.Entry(placeholder_text="https://www.youtube.com/watch?v=…")
+        self._url_entry.connect("activate", self._on_download)
+        box.append(self._url_entry)
+
+        playlist_list = Gtk.ListBox()
+        playlist_list.add_css_class("boxed-list")
+        playlist_list.set_selection_mode(Gtk.SelectionMode.NONE)
+        self._playlist_switch = Adw.SwitchRow(
+            title="Baixar playlist inteira",
+            subtitle="Se a URL for uma playlist, baixa todas as músicas dela",
+        )
+        playlist_list.append(self._playlist_switch)
+        box.append(playlist_list)
+
+        audio_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        audio_row.append(Gtk.Label(label="Qualidade:", xalign=0))
+        self._quality_dd = Gtk.DropDown.new_from_strings(QUALITY_LABELS)
+        self._quality_dd.set_selected(list(QUALITY_LABELS).index(
+            f"{AUDIO_QUALITY} kbps"
+        ))
+        audio_row.append(self._quality_dd)
+        audio_row.append(Gtk.Label(label="Formato:", xalign=0))
+        self._format_dd = Gtk.DropDown.new_from_strings(FORMAT_LABELS)
+        # WAV é PCM lossless: a qualidade (bitrate) não se aplica
+        self._format_dd.connect("notify::selected", self._on_format_changed)
+        audio_row.append(self._format_dd)
+        box.append(audio_row)
+
+        save_label = Gtk.Label(label="Salvar em", css_classes=["heading"], xalign=0)
+        box.append(save_label)
+
+        folder_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        self._folder_label = Gtk.Label(
+            label=f"Pasta selecionada: {self._output_dir}",
+            wrap=True,
+            xalign=0,
+            hexpand=True,
+        )
+        choose_btn = Gtk.Button(label="Escolher pasta")
+        choose_btn.connect("clicked", self._on_choose_folder)
+        folder_row.append(self._folder_label)
+        folder_row.append(choose_btn)
+        self._folder_btn = choose_btn
+        box.append(folder_row)
+
+        action_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        self._download_btn = Gtk.Button(label="Adicionar à fila")
+        self._download_btn.add_css_class("suggested-action")
+        self._download_btn.connect("clicked", self._on_download)
+        self._cancel_btn = Gtk.Button(label="Cancelar")
+        self._cancel_btn.add_css_class("destructive-action")
+        self._cancel_btn.connect("clicked", self._on_cancel)
+        self._cancel_btn.set_visible(False)
+        action_row.append(self._download_btn)
+        action_row.append(self._cancel_btn)
+        box.append(action_row)
+
+        self._queue_list = Gtk.ListBox()
+        self._queue_list.add_css_class("boxed-list")
+        self._queue_list.set_selection_mode(Gtk.SelectionMode.NONE)
+        self._queue_scroll = Gtk.ScrolledWindow()
+        self._queue_scroll.set_child(self._queue_list)
+        self._queue_scroll.set_min_content_height(110)
+        self._queue_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self._queue_scroll.set_visible(False)
+        box.append(self._queue_scroll)
+
+        self._title_label = Gtk.Label(label="", wrap=True, xalign=0, ellipsize=False)
+        box.append(self._title_label)
+
+        self._progress = Gtk.ProgressBar()
+        self._progress.set_show_text(True)
+        self._progress.set_fraction(0.0)
+        box.append(self._progress)
+
+        self._status_label = Gtk.Label(
+            label=STATUS_LABELS["waiting"], xalign=0, wrap=True
+        )
+        box.append(self._status_label)
+
+        self._path_label = Gtk.Label(label="", xalign=0, wrap=True, selectable=True)
+        box.append(self._path_label)
+
+        clamp.set_child(box)
+        toolbar.set_content(clamp)
+        self.set_content(toolbar)
+
+    def _build_header(self):
+        """Header bar com o botão de configurações (cookies) no popover."""
+        header = Adw.HeaderBar()
+
+        pop_box = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=12,
+            margin_top=14, margin_bottom=14,
+            margin_start=14, margin_end=14,
+        )
+
+        self._cookie_auto_switch = Adw.SwitchRow(
+            title="Cookies automáticos",
+            subtitle="Extrai cookies do navegador escolhido abaixo",
+        )
+        self._cookie_auto_switch.set_active(True)
+        pop_box.append(self._cookie_auto_switch)
+
+        browser_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        browser_row.append(Gtk.Label(label="Navegador:", xalign=0))
+        self._browser_dd = Gtk.DropDown.new_from_strings(BROWSER_LABELS)
+        browser_row.append(self._browser_dd)
+        pop_box.append(browser_row)
+
+        file_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        self._cookiefile_btn = Gtk.Button(label="Arquivo cookies.txt…")
+        self._cookiefile_btn.connect("clicked", self._on_choose_cookiefile)
+        self._cookiefile_label = Gtk.Label(label="nenhum", xalign=0, hexpand=True)
+        self._cookie_clear_btn = Gtk.Button(label="Limpar")
+        self._cookie_clear_btn.connect("clicked", self._on_clear_cookiefile)
+        self._cookie_clear_btn.set_sensitive(False)
+        file_row.append(self._cookiefile_btn)
+        file_row.append(self._cookiefile_label)
+        file_row.append(self._cookie_clear_btn)
+        pop_box.append(file_row)
+
+        self._popover = Gtk.Popover()
+        self._popover.set_child(pop_box)
+
+        self._settings_btn = Gtk.MenuButton()
+        self._settings_btn.set_icon_name("applications-system-symbolic")
+        self._settings_btn.set_tooltip_text("Configurações")
+        self._settings_btn.set_popover(self._popover)
+        header.pack_end(self._settings_btn)
+
+        self._cookie_auto_switch.connect(
+            "notify::active", self._on_cookie_mode_changed
+        )
+        self._apply_cookie_mode()
+        return header
+
+    def _apply_cookie_mode(self):
+        """Mostra/esconde as opções conforme o modo de cookies escolhido."""
+        auto = self._cookie_auto_switch.get_active()
+        self._cookie_mode = "auto" if auto else "file"
+        self._browser_dd.set_sensitive(auto)
+        self._cookiefile_btn.set_visible(not auto)
+        self._cookiefile_label.set_visible(not auto)
+        self._cookie_clear_btn.set_visible(not auto)
+
+
+    def _on_close_request(self, *_args):
+        self._alive = False
+        self._downloader.cancel()
+        return False
+
+    def _on_choose_folder(self, *_args):
+        dialog = Gtk.FileDialog.new()
+        if os.path.isdir(self._output_dir):
+            dialog.set_initial_folder(Gio.File.new_for_path(self._output_dir))
+        dialog.select_folder(self, None, self._on_folder_selected, None)
+
+    def _on_folder_selected(self, dialog, result, _user_data):
+        try:
+            folder = dialog.select_folder_finish(result)
+        except GLib.Error:
+            return
+        self._output_dir = folder.get_path()
+        self._folder_label.set_text(f"Pasta selecionada: {self._output_dir}")
+
+    def _on_cookie_mode_changed(self, *_args):
+        self._apply_cookie_mode()
+
+    def _on_format_changed(self, *_args):
+        fmt = FORMAT_LABELS[self._format_dd.get_selected()].lower()
+        self._quality_dd.set_sensitive(fmt != "wav")
+
+    def _on_choose_cookiefile(self, *_args):
+        dialog = Gtk.FileDialog.new()
+        dialog.set_title("Selecionar arquivo cookies.txt")
+        cookie_filter = Gtk.FileFilter()
+        cookie_filter.set_name("cookies.txt")
+        cookie_filter.add_pattern("*.txt")
+        filters = Gio.ListStore.new(Gtk.FileFilter)
+        filters.append(cookie_filter)
+        dialog.set_filters(filters)
+        dialog.open(self, None, self._on_cookiefile_selected, None)
+
+    def _on_cookiefile_selected(self, dialog, result, _user_data):
+        try:
+            file = dialog.open_finish(result)
+        except GLib.Error:
+            return
+        path = file.get_path()
+        if not path:
+            return
+        self._cookiefile = path
+        self._cookiefile_label.set_text(os.path.basename(path))
+        self._cookie_clear_btn.set_sensitive(True)
+
+    def _on_clear_cookiefile(self, *_args):
+        self._cookiefile = None
+        self._cookiefile_label.set_text("nenhum")
+        self._cookie_clear_btn.set_sensitive(False)
+
+    def _on_download(self, *_args):
+        url = self._url_entry.get_text().strip()
+        if not url:
+            self._set_status("error", "Cole uma URL do YouTube primeiro.")
+            return
+        if not is_valid_youtube_url(url):
+            self._set_status("error", "Essa URL não parece ser do YouTube.")
+            return
+        if not os.path.isdir(self._output_dir):
+            self._set_status("error", "Escolha uma pasta de destino válida.")
+            return
+
+        item = self._make_item(url)
+        if item.playlist:
+            self._fetch_playlist_and_show_dialog(item)
+            return
+        self._enqueue(item)
+
+    def _make_item(self, url):
+        if self._cookie_mode == "auto":
+            browser = BROWSER_LABELS[self._browser_dd.get_selected()].lower()
+            cookiefile = None
+        else:
+            browser = "nenhum"
+            cookiefile = self._cookiefile
+        return QueueItem(
+            url=url,
+            playlist=self._playlist_switch.get_active(),
+            quality=QUALITY_LABELS[self._quality_dd.get_selected()].split()[0],
+            fmt=FORMAT_LABELS[self._format_dd.get_selected()].lower(),
+            browser=browser,
+            cookiefile=cookiefile,
+        )
+
+    def _enqueue(self, item):
+        self._queue.append(item)
+        self._append_queue_row(item)
+        self._url_entry.set_text("")
+        self._set_status("waiting")
+        if not self._downloading:
+            self._start_next()
+
+
+    def _fetch_playlist_and_show_dialog(self, item):
+        if self._fetching_playlist:
+            return
+        self._fetching_playlist = True
+        self._set_status("info", "Obtendo lista de vídeos da playlist…")
+
+        def worker():
+            try:
+                entries = self._downloader.list_playlist(
+                    item.url,
+                    cookies_from_browser=(
+                        None if item.browser == "nenhum" else item.browser
+                    ),
+                    cookiefile=item.cookiefile,
+                )
+                error = None
+            except Exception as exc:  # erros do yt-dlp variam demais
+                entries, error = None, str(exc)
+            self._post(self._apply_playlist_list, item, entries, error)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _apply_playlist_list(self, item, entries, error):
+        self._fetching_playlist = False
+        if not self._alive:
+            return
+        if error:
+            self._set_status("error", self._downloader._friendly_error(
+                Exception(error)))
+            return
+        if not entries:
+            self._set_status(
+                "error", "A playlist está vazia ou não pôde ser lida."
+            )
+            return
+        self._show_playlist_dialog(item, entries)
+
+    def _show_playlist_dialog(self, item, entries):
+        dialog = Adw.Dialog()
+        dialog.set_title("Selecionar vídeos")
+        dialog.set_content_width(440)
+        dialog.set_content_height(500)
+
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.append(Adw.HeaderBar())
+
+        listbox = Gtk.ListBox()
+        listbox.add_css_class("boxed-list")
+        listbox.set_selection_mode(Gtk.SelectionMode.NONE)
+        checks = []
+        for entry in entries:
+            row = Gtk.ListBoxRow()
+            hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL,
+                           margin_top=4, margin_bottom=4,
+                           margin_start=10, margin_end=10)
+            check = Gtk.CheckButton(active=True)
+            label = Gtk.Label(label=entry["title"], xalign=0, hexpand=True,
+                              wrap=True)
+            hbox.append(check)
+            hbox.append(label)
+            row.set_child(hbox)
+            listbox.append(row)
+            checks.append((check, entry))
+            check.connect("toggled", lambda *a: update_count())
+
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_child(listbox)
+        scroll.set_vexpand(True)
+        box.append(scroll)
+
+        bottom = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8,
+                         margin_top=10, margin_bottom=10,
+                         margin_start=12, margin_end=12)
+        count_label = Gtk.Label(xalign=0, hexpand=True)
+        cancel_btn = Gtk.Button(label="Cancelar")
+        ok_btn = Gtk.Button(label="Baixar selecionados")
+        ok_btn.add_css_class("suggested-action")
+        bottom.append(count_label)
+        bottom.append(cancel_btn)
+        bottom.append(ok_btn)
+        box.append(bottom)
+
+        def update_count(*_args):
+            n = sum(1 for check, _e in checks if check.get_active())
+            count_label.set_text(f"{n} de {len(checks)} selecionado(s)")
+            ok_btn.set_sensitive(n > 0)
+
+        update_count()
+
+        def on_cancel(_btn):
+            dialog.close()
+
+        def on_confirm(_btn):
+            item.selected = [
+                i for i, (check, _e) in enumerate(checks, 1)
+                if check.get_active()
+            ]
+            dialog.close()
+            self._enqueue(item)
+
+        cancel_btn.connect("clicked", on_cancel)
+        ok_btn.connect("clicked", on_confirm)
+
+        dialog.set_child(box)
+        self._playlist_dialog = dialog
+        dialog.present(self)
+
+
+    def _append_queue_row(self, item):
+        row = Gtk.ListBoxRow()
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8,
+                      margin_top=6, margin_bottom=6,
+                      margin_start=10, margin_end=10)
+        label = Gtk.Label(label=item.url, xalign=0, hexpand=True,
+                          ellipsize=2, single_line_mode=True)
+        remove_btn = Gtk.Button(label="✗")
+        remove_btn.add_css_class("flat")
+        remove_btn.connect("clicked", self._on_remove_queue_item, item)
+        box.append(label)
+        box.append(remove_btn)
+        row.set_child(box)
+        item.row = row
+        self._queue_list.append(row)
+        self._queue_scroll.set_visible(True)
+
+    def _on_remove_queue_item(self, _btn, item):
+        if item in self._queue:
+            self._queue.remove(item)
+            self._queue_list.remove(item.row)
+            self._queue_scroll.set_visible(bool(self._queue))
+
+    def _start_next(self):
+        """Inicia o próximo download da fila, se houver."""
+        if not self._queue or self._downloading:
+            return
+        item = self._queue.pop(0)
+        self._queue_list.remove(item.row)
+        self._queue_scroll.set_visible(bool(self._queue))
+
+        self._downloading = True
+        self._cancel_btn.set_visible(True)
+        self._title_label.set_text("")
+        self._path_label.set_text("")
+        self._progress.set_fraction(0.0)
+        self._set_status("waiting")
+
+        worker = threading.Thread(
+            target=self._run_download, args=(item,), daemon=True
+        )
+        worker.start()
+
+    def _on_cancel(self, *_args):
+        self._downloader.cancel()
+        for item in list(self._queue):
+            self._queue.remove(item)
+            self._queue_list.remove(item.row)
+        self._queue_scroll.set_visible(False)
+        self._set_status("cancelled", "Cancelando…")
+
+
+    def _run_download(self, item):
+        self._downloader.download(
+            item.url,
+            self._output_dir,
+            on_status=lambda s: self._post(self._apply_status, s),
+            on_progress=lambda p, t, sp, i, n: self._post(
+                self._apply_progress, p, t, sp, i, n
+            ),
+            on_finished=lambda r: self._post(self._apply_finished, r),
+            playlist=item.playlist,
+            audio_quality=item.quality,
+            audio_format=item.fmt,
+            cookies_from_browser=(
+                None if item.browser == "nenhum" else item.browser
+            ),
+            cookiefile=item.cookiefile,
+            selected=item.selected,
+        )
+
+    def _post(self, func, *args):
+        """Agenda uma atualização de UI na thread principal do GTK."""
+        if not self._alive:
+            return
+        GLib.idle_add(func, *args)
+
+
+    def _apply_status(self, status):
+        if not self._alive:
+            return
+        self._set_status(status)
+
+    def _apply_progress(self, percent, title, speed, item, total_items):
+        if not self._alive:
+            return
+        if title:
+            if total_items > 1:
+                self._title_label.set_text(
+                    f"Baixando {item} de {total_items}: {title}"
+                )
+            else:
+                self._title_label.set_text(f"Baixando: {title}")
+        self._progress.set_fraction(max(0.0, min(1.0, percent / 100.0)))
+        text = f"Baixando… {percent:.0f}%"
+        if speed:
+            text += f" ({speed})"
+        self._status_label.set_text(text)
+
+    def _apply_finished(self, result):
+        if not self._alive:
+            return
+        self._downloading = False
+        self._cancel_btn.set_visible(False)
+        if result.get("cancelled"):
+            self._progress.set_fraction(0.0)
+            self._set_status("cancelled")
+        elif result.get("error"):
+            self._set_status("error", result["error"])
+        else:
+            path = result.get("path")
+            self._progress.set_fraction(1.0)
+            if path:
+                if result.get("playlist"):
+                    text = f"Arquivos salvos em: {path}"
+                    summary = "Playlist concluída"
+                    body = os.path.basename(path.rstrip("/"))
+                else:
+                    text = f"Arquivo salvo: {path}"
+                    summary = "Música baixada"
+                    body = os.path.basename(path)
+                note = result.get("note")
+                if note:
+                    text += f"\n{note}"
+                self._path_label.set_text(text)
+                self._notify(summary, body)
+            self._set_status("done")
+        self._start_next()
+
+
+    @staticmethod
+    def _notify(summary, body):
+        """Envia uma notificação desktop, se houver daemon de notificações."""
+        if not shutil.which("notify-send"):
+            return
+        try:
+            subprocess.Popen(
+                ["notify-send", "-a", APP_TITLE, summary, body],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError:
+            pass
+
+    def _set_status(self, status, message=None):
+        self._status_label.set_text(message or STATUS_LABELS.get(status, status))
+        if status == "error":
+            self._status_label.add_css_class("error")
+        else:
+            self._status_label.remove_css_class("error")
+
+
+class App(Adw.Application):
+    def __init__(self):
+        # NON_UNIQUE permite rodar várias instâncias do aplicativo ao mesmo tempo
+        super().__init__(
+            application_id=APP_ID,
+            flags=Gio.ApplicationFlags.NON_UNIQUE,
+        )
+        self._downloader = AudioDownloader()
+        self._window = None
+
+    def do_activate(self):
+        if self._window is None:
+            self._window = Window(self, self._downloader)
+        self._window.present()
+
+
+def main():
+    app = App()
+    return app.run(sys.argv)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

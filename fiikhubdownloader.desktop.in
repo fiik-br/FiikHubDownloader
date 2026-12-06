@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=FiikHubDownloader
+Comment=Baixe áudios do YouTube em MP3, M4A, FLAC, OGG ou WAV
+Exec=@PROJECT_DIR@/run.sh
+Icon=fiikhubdownloader
+Terminal=false
+Categories=AudioVideo;Audio;Network;
+Keywords=youtube;audio;download;mp3;flac;wav;
+StartupWMClass=com.github.fiikbr.FiikHubDownloader
