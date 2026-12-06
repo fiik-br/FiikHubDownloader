@@ -67,7 +67,6 @@ class Window(Adw.ApplicationWindow):
         self._build_ui()
         self.connect("close-request", self._on_close_request)
 
-
     def _build_ui(self):
         toolbar = Adw.ToolbarView()
         toolbar.add_top_bar(self._build_header())
@@ -191,12 +190,23 @@ class Window(Adw.ApplicationWindow):
             margin_start=14, margin_end=14,
         )
 
-        self._cookie_auto_switch = Adw.SwitchRow(
-            title="Cookies automáticos",
-            subtitle="Extrai cookies do navegador escolhido abaixo",
+        cookie_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        cookie_label = Gtk.Label(label="Cookies automáticos", xalign=0)
+        cookie_hint = Gtk.Label(
+            label="Extrai cookies do navegador escolhido",
+            css_classes=["dim-label", "caption"],
+            xalign=0,
         )
-        self._cookie_auto_switch.set_active(True)
-        pop_box.append(self._cookie_auto_switch)
+        cookie_text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        cookie_text.append(cookie_label)
+        cookie_text.append(cookie_hint)
+        self._cookie_auto_switch = Gtk.Switch(
+            active=True, valign=Gtk.Align.CENTER, halign=Gtk.Align.END, hexpand=False
+        )
+        cookie_text.set_hexpand(True)
+        cookie_row.append(cookie_text)
+        cookie_row.append(self._cookie_auto_switch)
+        pop_box.append(cookie_row)
 
         browser_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         browser_row.append(Gtk.Label(label="Navegador:", xalign=0))
@@ -239,7 +249,6 @@ class Window(Adw.ApplicationWindow):
         self._cookiefile_btn.set_visible(not auto)
         self._cookiefile_label.set_visible(not auto)
         self._cookie_clear_btn.set_visible(not auto)
-
 
     def _on_close_request(self, *_args):
         self._alive = False
@@ -336,7 +345,6 @@ class Window(Adw.ApplicationWindow):
         self._set_status("waiting")
         if not self._downloading:
             self._start_next()
-
 
     def _fetch_playlist_and_show_dialog(self, item):
         if self._fetching_playlist:
@@ -445,7 +453,6 @@ class Window(Adw.ApplicationWindow):
         self._playlist_dialog = dialog
         dialog.present(self)
 
-
     def _append_queue_row(self, item):
         row = Gtk.ListBoxRow()
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8,
@@ -497,7 +504,6 @@ class Window(Adw.ApplicationWindow):
         self._queue_scroll.set_visible(False)
         self._set_status("cancelled", "Cancelando…")
 
-
     def _run_download(self, item):
         self._downloader.download(
             item.url,
@@ -522,7 +528,6 @@ class Window(Adw.ApplicationWindow):
         if not self._alive:
             return
         GLib.idle_add(func, *args)
-
 
     def _apply_status(self, status):
         if not self._alive:
@@ -574,7 +579,6 @@ class Window(Adw.ApplicationWindow):
                 self._notify(summary, body)
             self._set_status("done")
         self._start_next()
-
 
     @staticmethod
     def _notify(summary, body):
