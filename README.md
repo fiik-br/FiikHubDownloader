@@ -2,9 +2,9 @@
 
 [![English](https://img.shields.io/badge/README-English-blue?logo=googletranslate&logoColor=white)](README.en.md)
 
-Aplicativo desktop Linux para baixar o áudio de vídeos do YouTube e convertê-lo
-para MP3, M4A, FLAC, OGG ou WAV. Interface em GTK4 + libadwaita, download com
-`yt-dlp` e conversão com `ffmpeg`.
+Aplicativo desktop Linux para baixar o áudio — ou o vídeo — de conteúdos do
+YouTube, convertendo para MP3, M4A, FLAC, OGG, WAV ou MP4. Interface em
+GTK4 + libadwaita, download com `yt-dlp` e conversão com `ffmpeg`.
 
 ## Sistemas suportados
 
@@ -61,7 +61,8 @@ python app.py
 ## Funcionalidades
 
 - **Qualidade do áudio**: 128, 192, 256 ou 320 kbps.
-- **Formato de saída**: MP3, M4A, FLAC, OGG ou WAV. A capa é embutida em todos exceto WAV (FLAC/OGG usam `python-mutagen`). WAV é PCM sem compressão — a opção de qualidade não se aplica a ele.
+- **Vídeo em MP4**: baixe o vídeo completo no mesmo lugar da qualidade de áudio — o seletor vira **Resolução** (360p, 480p, 720p, 1080p). O app pega a melhor cópia disponível até a resolução escolhida e remuxa para `.mp4`, com capa embutida.
+- **Formato de saída**: MP3, M4A, FLAC, OGG, WAV ou MP4. A capa é embutida em todos exceto WAV (FLAC/OGG usam `python-mutagen`). WAV é PCM sem compressão — a opção de qualidade não se aplica a ele.
 - **Playlists**: ative *"Baixar playlist inteira"*; um diálogo lista os vídeos para **marcar quais baixar**. Vídeos indisponíveis são pulados automaticamente, com aviso ao final.
 - **Fila de downloads**: adicione quantas URLs quiser — a lista mostra os pendentes (com botão para remover) e os downloads ocorrem em sequência. As configurações são capturadas no momento em que cada item entra na fila. *Cancelar* interrompe o download atual e limpa a fila.
 - **Cookies**: para vídeos com bloqueio de idade/login, abra o botão **⚙ Configurações** (no topo) e escolha entre extrair cookies automaticamente do navegador (Firefox, Chrome, etc.) ou usar um arquivo `cookies.txt` exportado — apenas a opção ativa é aplicada.

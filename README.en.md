@@ -2,9 +2,9 @@
 
 [![pt-BR](https://img.shields.io/badge/README-Português-009739?logo=googletranslate&logoColor=white)](README.md)
 
-A Linux desktop app to download audio from YouTube videos and convert it to
-MP3, M4A, FLAC, OGG or WAV. Built with GTK4 + libadwaita, using `yt-dlp` for
-downloads and `ffmpeg` for conversion.
+A Linux desktop app to download audio — or full video — from YouTube and
+convert it to MP3, M4A, FLAC, OGG, WAV or MP4. Built with GTK4 + libadwaita,
+using `yt-dlp` for downloads and `ffmpeg` for conversion.
 
 ## Supported systems
 
@@ -61,7 +61,8 @@ python app.py
 ## Features
 
 - **Audio quality**: 128, 192, 256 or 320 kbps.
-- **Output format**: MP3, M4A, FLAC, OGG or WAV. Album art is embedded in every format except WAV (FLAC/OGG use `python-mutagen`). WAV is lossless PCM — the quality option does not apply to it.
+- **MP4 video**: grab the full video from the same selector as audio quality — it switches to **Resolution** (360p, 480p, 720p, 1080p). The app picks the best available stream up to the chosen height and remuxes it to `.mp4` with artwork embedded.
+- **Output format**: MP3, M4A, FLAC, OGG, WAV or MP4. Album art is embedded in every format except WAV (FLAC/OGG use `python-mutagen`). WAV is lossless PCM — the quality option does not apply to it.
 - **Playlists**: enable *"Baixar playlist inteira"*; a dialog lists the videos so you can **pick which ones** to download. Unavailable videos are skipped automatically, with a note at the end.
 - **Download queue**: add as many URLs as you want — the list shows pending items (with a remove button) and downloads run sequentially. Each item captures its settings when it enters the queue. *Cancel* stops the current download and clears the queue.
 - **Cookies**: for age-restricted/sign-in videos, open the **⚙ Settings** button and choose between automatic cookie extraction from your browser (Firefox, Chrome, etc.) or a `cookies.txt` file exported by hand — only the active option is used.

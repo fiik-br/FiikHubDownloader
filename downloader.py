@@ -1,4 +1,4 @@
-"""Lógica de download de áudio do YouTube usando yt-dlp.
+"""Lógica de download do YouTube usando yt-dlp (áudio e vídeo).
 
 Esta camada é independente da interface gráfica. Ela é chamada a partir
 de uma thread e reporta o progresso via callbacks.
@@ -22,6 +22,8 @@ YT_DOMAINS = (
 
 AUDIO_QUALITY = "192"
 QUALITIES = ("128", "192", "256", "320")
+VIDEO_QUALITY = "720"
+VIDEO_QUALITIES = ("360", "480", "720", "1080")
 
 AUDIO_CODECS = {
     "mp3": "mp3",
@@ -65,7 +67,7 @@ def _human_speed(speed):
 
 
 class AudioDownloader:
-    """Baixa o melhor áudio disponível e o converte para o formato pedido."""
+    """Baixa o melhor áudio ou vídeo disponível no formato pedido."""
 
     def __init__(self):
         self._cancelled = threading.Event()
@@ -107,12 +109,15 @@ class AudioDownloader:
         return items
 
     def download(self, url, output_dir, on_status, on_progress, on_finished,
-                 playlist=False, audio_quality=AUDIO_QUALITY, audio_format="mp3",
+                 playlist=False, quality=AUDIO_QUALITY, audio_format="mp3",
                  cookies_from_browser=None, cookiefile=None, selected=None):
         """Executa o download em bloco (chame dentro de uma thread).
 
         Se ``playlist`` for True, URLs de playlist baixam todos os vídeos;
-        caso contrário, apenas o primeiro vídeo é baixado.
+        caso contrário, apenas o primeiro vídeo é baixado. ``audio_format``
+        define o formato de saída; para "mp4" baixa o vídeo (``quality`` é a
+        altura em pixels, ex.: "720"); caso contrário baixa só o áudio
+        (``quality`` é o bitrate em kbps).
         ``cookies_from_browser`` (ex.: "firefox") ou ``cookiefile``
         (caminho para cookies.txt) autenticam o download; o arquivo
         tem prioridade sobre o navegador.
@@ -127,7 +132,7 @@ class AudioDownloader:
         self._cancelled.clear()
         try:
             result = self._download(url, output_dir, on_status, on_progress,
-                                    playlist, audio_quality, audio_format,
+                                    playlist, quality, audio_format,
                                     cookies_from_browser, cookiefile, selected)
         except DownloadCancelled:
             on_finished({"cancelled": True})
@@ -165,28 +170,45 @@ class AudioDownloader:
                     pass
 
     def _build_opts(self, output_dir, progress_hook, playlist,
-                    audio_quality=AUDIO_QUALITY, audio_format="mp3",
+                    quality=AUDIO_QUALITY, audio_format="mp3",
                     cookies_from_browser=None, cookiefile=None):
-        # WAV (e outros sem EmbedThumbnail viável) não precisam da capa
-        embed_thumb = (
-            audio_format in THUMB_FORMATS
-            or (audio_format in THUMB_FORMATS_MUTAGEN and find_spec("mutagen"))
-        )
-        postprocessors = [
-            {
-                "key": "FFmpegExtractAudio",
-                "preferredcodec": AUDIO_CODECS.get(audio_format, audio_format),
-                # WAV é PCM lossless: bitrate não se aplica (None = sem -b:a)
-                "preferredquality": (
-                    None if audio_format == "wav" else str(audio_quality)
-                ),
-            },
-            {"key": "FFmpegMetadata"},
-        ]
-        if embed_thumb:
-            postprocessors.append({"key": "EmbedThumbnail"})
+        if audio_format == "mp4":
+            height = quality or VIDEO_QUALITY
+            postprocessors = [
+                {"key": "FFmpegMetadata"},
+                {"key": "EmbedThumbnail"},
+            ]
+            # Prefere streams já em mp4/m4a; o resto é remuxado para mp4
+            format_spec = (
+                f"bv*[height<={height}][ext=mp4]+ba[ext=m4a]/"
+                f"bv*[height<={height}]+ba/"
+                f"b[height<={height}]/"
+                "bv*+ba/b"
+            )
+            media = {"format": format_spec, "merge_output_format": "mp4"}
+            embed_thumb = True
+        else:
+            # WAV (e outros sem EmbedThumbnail viável) não precisam da capa
+            embed_thumb = (
+                audio_format in THUMB_FORMATS
+                or (audio_format in THUMB_FORMATS_MUTAGEN and find_spec("mutagen"))
+            )
+            postprocessors = [
+                {
+                    "key": "FFmpegExtractAudio",
+                    "preferredcodec": AUDIO_CODECS.get(audio_format, audio_format),
+                    # WAV é PCM lossless: bitrate não se aplica (None = sem -b:a)
+                    "preferredquality": (
+                        None if audio_format == "wav" else str(quality)
+                    ),
+                },
+                {"key": "FFmpegMetadata"},
+            ]
+            if embed_thumb:
+                postprocessors.append({"key": "EmbedThumbnail"})
+            media = {"format": "bestaudio/best"}
         opts = {
-            "format": "bestaudio/best",
+            **media,
             "outtmpl": os.path.join(output_dir, "%(title)s.%(ext)s"),
             "restrictfilenames": True,
             "noplaylist": not playlist,
@@ -215,7 +237,7 @@ class AudioDownloader:
         return opts
 
     def _download(self, url, output_dir, on_status, on_progress, playlist,
-                  audio_quality, audio_format,
+                  quality, audio_format,
                   cookies_from_browser=None, cookiefile=None, selected=None):
         if self._cancelled.is_set():
             raise DownloadCancelled()
@@ -228,12 +250,12 @@ class AudioDownloader:
             if playlist:
                 result = self._download_playlist(url, output_dir, on_status,
                                                  on_progress, state,
-                                                 audio_quality, audio_format,
+                                                 quality, audio_format,
                                                  cookies_from_browser,
                                                  cookiefile, selected)
             else:
                 result = self._download_one(url, output_dir, on_status,
-                                            on_progress, state, audio_quality,
+                                            on_progress, state, quality,
                                             audio_format,
                                             cookies_from_browser, cookiefile)
         except Exception:
@@ -287,7 +309,7 @@ class AudioDownloader:
         return hook
 
     def _download_playlist(self, url, output_dir, on_status, on_progress, state,
-                           audio_quality, audio_format,
+                           quality, audio_format,
                            cookies_from_browser=None, cookiefile=None,
                            selected=None):
         """Baixa uma playlist, item a item.
@@ -305,7 +327,7 @@ class AudioDownloader:
             # caminho direto: yt-dlp resolve e baixa tudo em uma passada
             with yt_dlp.YoutubeDL(
                 self._build_opts(output_dir, hook, playlist=True,
-                                 audio_quality=audio_quality,
+                                 quality=quality,
                                  audio_format=audio_format,
                                  cookies_from_browser=cookies_from_browser,
                                  cookiefile=cookiefile)
@@ -327,7 +349,7 @@ class AudioDownloader:
             # instância sem ignoreerrors: falhas por item são tratadas aqui
             with yt_dlp.YoutubeDL(
                 self._build_opts(output_dir, hook, playlist=False,
-                                 audio_quality=audio_quality,
+                                 quality=quality,
                                  audio_format=audio_format,
                                  cookies_from_browser=cookies_from_browser,
                                  cookiefile=cookiefile)
@@ -362,12 +384,12 @@ class AudioDownloader:
         return result
 
     def _download_one(self, url, output_dir, on_status, on_progress, state,
-                      audio_quality, audio_format,
+                      quality, audio_format,
                       cookies_from_browser=None, cookiefile=None):
         hook = self._progress_hook(state, on_status, on_progress)
         with yt_dlp.YoutubeDL(
             self._build_opts(output_dir, hook, playlist=False,
-                             audio_quality=audio_quality,
+                             quality=quality,
                              audio_format=audio_format,
                              cookies_from_browser=cookies_from_browser,
                              cookiefile=cookiefile)
@@ -408,8 +430,8 @@ class AudioDownloader:
             return "Este vídeo é privado e não pode ser baixado."
         if "unavailable" in low:
             return "Este vídeo não está disponível."
-        if "ffmpeg" in low or "postprocessing" in low:
-            return "Falha na conversão de áudio (FFmpeg). Verifique a instalação do FFmpeg."
+        if "ffmpeg" in low or "postprocessing" in low or "merge" in low:
+            return "Falha ao processar o vídeo/áudio com o FFmpeg. Verifique a instalação do FFmpeg."
         if "copyright" in low or "legal" in low:
             return "O download foi bloqueado por restrições de direitos autorais."
         if "403" in msg:

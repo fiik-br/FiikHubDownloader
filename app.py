@@ -13,13 +13,20 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gio, Gtk
 
-from downloader import AUDIO_QUALITY, AudioDownloader, is_valid_youtube_url
+from downloader import (
+    AUDIO_QUALITY,
+    VIDEO_QUALITY,
+    VIDEO_QUALITIES,
+    AudioDownloader,
+    is_valid_youtube_url,
+)
 
 APP_ID = "com.github.fiikbr.FiikHubDownloader"
 APP_TITLE = "FiikHubDownloader"
 
 QUALITY_LABELS = ("128 kbps", "192 kbps", "256 kbps", "320 kbps")
-FORMAT_LABELS = ("MP3", "M4A", "FLAC", "OGG", "WAV")
+VIDEO_QUALITY_LABELS = tuple(f"{h}p" for h in VIDEO_QUALITIES)
+FORMAT_LABELS = ("MP3", "M4A", "FLAC", "OGG", "WAV", "MP4")
 BROWSER_LABELS = ("Nenhum", "Firefox", "Chrome", "Chromium", "Brave",
                   "Edge", "Opera", "Vivaldi")
 
@@ -27,7 +34,7 @@ STATUS_LABELS = {
     "waiting": "Aguardando download…",
     "info": "Obtendo informações…",
     "downloading": "Baixando…",
-    "converting": "Convertendo áudio…",
+    "converting": "Processando…",
     "done": "Concluído",
     "error": "Erro",
     "cancelled": "Download cancelado",
@@ -82,7 +89,7 @@ class Window(Adw.ApplicationWindow):
         box.append(title)
 
         subtitle = Gtk.Label(
-            label="Cole a URL de um vídeo do YouTube para baixar o áudio em MP3.",
+            label="Cole a URL de um vídeo do YouTube para baixar áudio ou vídeo.",
             css_classes=["dim-label"],
             wrap=True,
             xalign=0,
@@ -106,12 +113,17 @@ class Window(Adw.ApplicationWindow):
         playlist_list.append(self._playlist_switch)
         box.append(playlist_list)
 
+        self._audio_quality_model = Gtk.StringList.new(list(QUALITY_LABELS))
+        self._video_quality_model = Gtk.StringList.new(list(VIDEO_QUALITY_LABELS))
+        self._audio_quality_index = list(QUALITY_LABELS).index(f"{AUDIO_QUALITY} kbps")
+        self._video_quality_index = list(VIDEO_QUALITY_LABELS).index(f"{VIDEO_QUALITY}p")
+        self._quality_is_video = False
         audio_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        audio_row.append(Gtk.Label(label="Qualidade:", xalign=0))
+        self._quality_label = Gtk.Label(label="Qualidade:", xalign=0)
+        audio_row.append(self._quality_label)
         self._quality_dd = Gtk.DropDown.new_from_strings(QUALITY_LABELS)
-        self._quality_dd.set_selected(list(QUALITY_LABELS).index(
-            f"{AUDIO_QUALITY} kbps"
-        ))
+        self._quality_dd.set_model(self._audio_quality_model)
+        self._quality_dd.set_selected(self._audio_quality_index)
         audio_row.append(self._quality_dd)
         audio_row.append(Gtk.Label(label="Formato:", xalign=0))
         self._format_dd = Gtk.DropDown.new_from_strings(FORMAT_LABELS)
@@ -274,7 +286,23 @@ class Window(Adw.ApplicationWindow):
 
     def _on_format_changed(self, *_args):
         fmt = FORMAT_LABELS[self._format_dd.get_selected()].lower()
-        self._quality_dd.set_sensitive(fmt != "wav")
+        now_video = fmt == "mp4"
+        if now_video != self._quality_is_video:
+            if now_video:
+                self._audio_quality_index = self._quality_dd.get_selected()
+                self._quality_dd.set_model(self._video_quality_model)
+                self._quality_dd.set_selected(self._video_quality_index)
+            else:
+                self._video_quality_index = self._quality_dd.get_selected()
+                self._quality_dd.set_model(self._audio_quality_model)
+                self._quality_dd.set_selected(self._audio_quality_index)
+            self._quality_is_video = now_video
+        if now_video:
+            self._quality_label.set_text("Resolução:")
+            self._quality_dd.set_sensitive(True)
+        else:
+            self._quality_label.set_text("Qualidade:")
+            self._quality_dd.set_sensitive(fmt != "wav")
 
     def _on_choose_cookiefile(self, *_args):
         dialog = Gtk.FileDialog.new()
@@ -329,11 +357,16 @@ class Window(Adw.ApplicationWindow):
         else:
             browser = "nenhum"
             cookiefile = self._cookiefile
+        fmt = FORMAT_LABELS[self._format_dd.get_selected()].lower()
+        if fmt == "mp4":
+            quality = VIDEO_QUALITY_LABELS[self._quality_dd.get_selected()].removesuffix("p")
+        else:
+            quality = QUALITY_LABELS[self._quality_dd.get_selected()].split()[0]
         return QueueItem(
             url=url,
             playlist=self._playlist_switch.get_active(),
-            quality=QUALITY_LABELS[self._quality_dd.get_selected()].split()[0],
-            fmt=FORMAT_LABELS[self._format_dd.get_selected()].lower(),
+            quality=quality,
+            fmt=fmt,
             browser=browser,
             cookiefile=cookiefile,
         )
@@ -514,7 +547,7 @@ class Window(Adw.ApplicationWindow):
             ),
             on_finished=lambda r: self._post(self._apply_finished, r),
             playlist=item.playlist,
-            audio_quality=item.quality,
+            quality=item.quality,
             audio_format=item.fmt,
             cookies_from_browser=(
                 None if item.browser == "nenhum" else item.browser
