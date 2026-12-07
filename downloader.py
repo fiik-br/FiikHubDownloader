@@ -12,6 +12,8 @@ from importlib.util import find_spec
 import yt_dlp
 from yt_dlp.utils import DownloadError, sanitize_filename
 
+from i18n import t
+
 YT_DOMAINS = (
     "youtube.com",
     "m.youtube.com",
@@ -375,12 +377,9 @@ class AudioDownloader:
                 if n.endswith(media_ext) and n not in media_before
             ]
             if new_media:
-                result["note"] = (
-                    "Alguns vídeos da playlist foram pulados "
-                    "(indisponíveis ou com erro)."
-                )
+                result["note"] = t("playlist_skipped_note")
             else:
-                raise DownloadError("Nenhum vídeo da playlist pôde ser baixado.")
+                raise DownloadError(t("playlist_none_downloaded"))
         return result
 
     def _download_one(self, url, output_dir, on_status, on_progress, state,
@@ -425,25 +424,19 @@ class AudioDownloader:
         msg = str(exc)
         low = msg.lower()
         if "unsupported url" in low:
-            return "URL não suportada ou inválida."
+            return t("err_unsupported_url")
         if "private video" in low:
-            return "Este vídeo é privado e não pode ser baixado."
+            return t("err_private")
         if "unavailable" in low:
-            return "Este vídeo não está disponível."
+            return t("err_unavailable")
         if "ffmpeg" in low or "postprocessing" in low or "merge" in low:
-            return "Falha ao processar o vídeo/áudio com o FFmpeg. Verifique a instalação do FFmpeg."
+            return t("err_ffmpeg")
         if "copyright" in low or "legal" in low:
-            return "O download foi bloqueado por restrições de direitos autorais."
+            return t("err_copyright")
         if "403" in msg:
-            return (
-                "O YouTube recusou o download (erro 403). Isso costuma acontecer "
-                "em IPs de datacenter/VPN ou quando há bloqueio regional."
-            )
+            return t("err_http_403")
         if "getaddrinfo" in low or "connection" in low or "timeout" in low:
-            return "Falha de conexão. Verifique sua internet."
+            return t("err_connection")
         if "cookie" in low:
-            return (
-                "Não foi possível carregar os cookies. Verifique se o "
-                "navegador está instalado/fechado ou se o arquivo cookies.txt é válido."
-            )
-        return msg or "Erro desconhecido ao baixar."
+            return t("err_cookie")
+        return msg or t("err_unknown")

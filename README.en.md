@@ -66,6 +66,7 @@ python app.py
 - **Playlists**: enable *"Baixar playlist inteira"*; a dialog lists the videos so you can **pick which ones** to download. Unavailable videos are skipped automatically, with a note at the end.
 - **Download queue**: add as many URLs as you want — the list shows pending items (with a remove button) and downloads run sequentially. Each item captures its settings when it enters the queue. *Cancel* stops the current download and clears the queue.
 - **Cookies**: for age-restricted/sign-in videos, open the **⚙ Settings** button and choose between automatic cookie extraction from your browser (Firefox, Chrome, etc.) or a `cookies.txt` file exported by hand — only the active option is used.
+- **Languages**: the UI ships in English by default; switch to Brazilian Portuguese or Spanish in **⚙ Settings → Language**. The choice is saved to `~/.config/FiikHubDownloader/config.json`.
 - **Desktop notification** when each download finishes (via `notify-send`).
 - Choose the destination folder with the native directory chooser.
 - Progress bar, title and live status (fetching info → downloading → converting → done).
@@ -80,6 +81,7 @@ python app.py
 FiikHubDownloader/
 ├── app.py                        # GTK4/libadwaita interface
 ├── downloader.py                 # Download logic (yt-dlp + ffmpeg)
+├── i18n.py                       # Translations (en, pt-BR, es)
 ├── run.sh                        # Runs the app (venv or system python)
 ├── install.sh                    # Installer (Arch Linux) + menu shortcut
 ├── fiikhubdownloader.desktop.in  # Desktop shortcut template

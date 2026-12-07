@@ -20,6 +20,7 @@ from downloader import (
     AudioDownloader,
     is_valid_youtube_url,
 )
+from i18n import LANGUAGES, get_language, set_language, t
 
 APP_ID = "com.github.fiikbr.FiikHubDownloader"
 APP_TITLE = "FiikHubDownloader"
@@ -27,18 +28,14 @@ APP_TITLE = "FiikHubDownloader"
 QUALITY_LABELS = ("128 kbps", "192 kbps", "256 kbps", "320 kbps")
 VIDEO_QUALITY_LABELS = tuple(f"{h}p" for h in VIDEO_QUALITIES)
 FORMAT_LABELS = ("MP3", "M4A", "FLAC", "OGG", "WAV", "MP4")
-BROWSER_LABELS = ("Nenhum", "Firefox", "Chrome", "Chromium", "Brave",
-                  "Edge", "Opera", "Vivaldi")
+BROWSER_IDS = (None, "firefox", "chrome", "chromium", "brave",
+                "edge", "opera", "vivaldi")
+BROWSER_NAMES = ("Firefox", "Chrome", "Chromium", "Brave",
+                 "Edge", "Opera", "Vivaldi")
 
-STATUS_LABELS = {
-    "waiting": "Aguardando download…",
-    "info": "Obtendo informações…",
-    "downloading": "Baixando…",
-    "converting": "Processando…",
-    "done": "Concluído",
-    "error": "Erro",
-    "cancelled": "Download cancelado",
-}
+
+def browser_labels():
+    return (t("browser_none"),) + BROWSER_NAMES
 
 
 class QueueItem:
@@ -70,6 +67,8 @@ class Window(Adw.ApplicationWindow):
         self._queue = []
         self._fetching_playlist = False
         self._playlist_dialog = None
+        self._status_key = "waiting"
+        self._status_message = None
 
         self._build_ui()
         self.connect("close-request", self._on_close_request)
@@ -88,16 +87,16 @@ class Window(Adw.ApplicationWindow):
         title = Gtk.Label(label=APP_TITLE, css_classes=["title-1"], xalign=0)
         box.append(title)
 
-        subtitle = Gtk.Label(
-            label="Cole a URL de um vídeo do YouTube para baixar áudio ou vídeo.",
+        self._subtitle_label = Gtk.Label(
+            label=t("subtitle"),
             css_classes=["dim-label"],
             wrap=True,
             xalign=0,
         )
-        box.append(subtitle)
+        box.append(self._subtitle_label)
 
-        url_label = Gtk.Label(label="URL do YouTube", css_classes=["heading"], xalign=0)
-        box.append(url_label)
+        self._url_label = Gtk.Label(label=t("url_label"), css_classes=["heading"], xalign=0)
+        box.append(self._url_label)
 
         self._url_entry = Gtk.Entry(placeholder_text="https://www.youtube.com/watch?v=…")
         self._url_entry.connect("activate", self._on_download)
@@ -107,8 +106,8 @@ class Window(Adw.ApplicationWindow):
         playlist_list.add_css_class("boxed-list")
         playlist_list.set_selection_mode(Gtk.SelectionMode.NONE)
         self._playlist_switch = Adw.SwitchRow(
-            title="Baixar playlist inteira",
-            subtitle="Se a URL for uma playlist, baixa todas as músicas dela",
+            title=t("playlist_toggle_title"),
+            subtitle=t("playlist_toggle_subtitle"),
         )
         playlist_list.append(self._playlist_switch)
         box.append(playlist_list)
@@ -119,41 +118,40 @@ class Window(Adw.ApplicationWindow):
         self._video_quality_index = list(VIDEO_QUALITY_LABELS).index(f"{VIDEO_QUALITY}p")
         self._quality_is_video = False
         audio_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        self._quality_label = Gtk.Label(label="Qualidade:", xalign=0)
+        self._quality_label = Gtk.Label(label=t("quality_label"), xalign=0)
         audio_row.append(self._quality_label)
         self._quality_dd = Gtk.DropDown.new_from_strings(QUALITY_LABELS)
         self._quality_dd.set_model(self._audio_quality_model)
         self._quality_dd.set_selected(self._audio_quality_index)
         audio_row.append(self._quality_dd)
-        audio_row.append(Gtk.Label(label="Formato:", xalign=0))
+        self._format_label = Gtk.Label(label=t("format_label"), xalign=0)
+        audio_row.append(self._format_label)
         self._format_dd = Gtk.DropDown.new_from_strings(FORMAT_LABELS)
-        # WAV é PCM lossless: a qualidade (bitrate) não se aplica
         self._format_dd.connect("notify::selected", self._on_format_changed)
         audio_row.append(self._format_dd)
         box.append(audio_row)
 
-        save_label = Gtk.Label(label="Salvar em", css_classes=["heading"], xalign=0)
-        box.append(save_label)
+        self._save_label = Gtk.Label(label=t("save_label"), css_classes=["heading"], xalign=0)
+        box.append(self._save_label)
 
         folder_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         self._folder_label = Gtk.Label(
-            label=f"Pasta selecionada: {self._output_dir}",
+            label=t("folder_selected").format(path=self._output_dir),
             wrap=True,
             xalign=0,
             hexpand=True,
         )
-        choose_btn = Gtk.Button(label="Escolher pasta")
-        choose_btn.connect("clicked", self._on_choose_folder)
+        self._folder_button = Gtk.Button(label=t("folder_button"))
+        self._folder_button.connect("clicked", self._on_choose_folder)
         folder_row.append(self._folder_label)
-        folder_row.append(choose_btn)
-        self._folder_btn = choose_btn
+        folder_row.append(self._folder_button)
         box.append(folder_row)
 
         action_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        self._download_btn = Gtk.Button(label="Adicionar à fila")
+        self._download_btn = Gtk.Button(label=t("add_to_queue"))
         self._download_btn.add_css_class("suggested-action")
         self._download_btn.connect("clicked", self._on_download)
-        self._cancel_btn = Gtk.Button(label="Cancelar")
+        self._cancel_btn = Gtk.Button(label=t("cancel"))
         self._cancel_btn.add_css_class("destructive-action")
         self._cancel_btn.connect("clicked", self._on_cancel)
         self._cancel_btn.set_visible(False)
@@ -180,7 +178,7 @@ class Window(Adw.ApplicationWindow):
         box.append(self._progress)
 
         self._status_label = Gtk.Label(
-            label=STATUS_LABELS["waiting"], xalign=0, wrap=True
+            label=t("status_waiting"), xalign=0, wrap=True
         )
         box.append(self._status_label)
 
@@ -192,7 +190,7 @@ class Window(Adw.ApplicationWindow):
         self.set_content(toolbar)
 
     def _build_header(self):
-        """Header bar com o botão de configurações (cookies) no popover."""
+        """Header bar com o botão de configurações no popover."""
         header = Adw.HeaderBar()
 
         pop_box = Gtk.Box(
@@ -203,15 +201,15 @@ class Window(Adw.ApplicationWindow):
         )
 
         cookie_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        cookie_label = Gtk.Label(label="Cookies automáticos", xalign=0)
-        cookie_hint = Gtk.Label(
-            label="Extrai cookies do navegador escolhido",
+        self._cookie_auto_title = Gtk.Label(label=t("cookie_auto_title"), xalign=0)
+        self._cookie_auto_hint = Gtk.Label(
+            label=t("cookie_auto_subtitle"),
             css_classes=["dim-label", "caption"],
             xalign=0,
         )
         cookie_text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        cookie_text.append(cookie_label)
-        cookie_text.append(cookie_hint)
+        cookie_text.append(self._cookie_auto_title)
+        cookie_text.append(self._cookie_auto_hint)
         self._cookie_auto_switch = Gtk.Switch(
             active=True, valign=Gtk.Align.CENTER, halign=Gtk.Align.END, hexpand=False
         )
@@ -221,16 +219,17 @@ class Window(Adw.ApplicationWindow):
         pop_box.append(cookie_row)
 
         browser_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        browser_row.append(Gtk.Label(label="Navegador:", xalign=0))
-        self._browser_dd = Gtk.DropDown.new_from_strings(BROWSER_LABELS)
+        self._browser_label = Gtk.Label(label=t("browser_label"), xalign=0)
+        browser_row.append(self._browser_label)
+        self._browser_dd = Gtk.DropDown.new_from_strings(browser_labels())
         browser_row.append(self._browser_dd)
         pop_box.append(browser_row)
 
         file_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        self._cookiefile_btn = Gtk.Button(label="Arquivo cookies.txt…")
+        self._cookiefile_btn = Gtk.Button(label=t("cookies_file_button"))
         self._cookiefile_btn.connect("clicked", self._on_choose_cookiefile)
-        self._cookiefile_label = Gtk.Label(label="nenhum", xalign=0, hexpand=True)
-        self._cookie_clear_btn = Gtk.Button(label="Limpar")
+        self._cookiefile_label = Gtk.Label(label=t("cookies_none"), xalign=0, hexpand=True)
+        self._cookie_clear_btn = Gtk.Button(label=t("cookie_clear"))
         self._cookie_clear_btn.connect("clicked", self._on_clear_cookiefile)
         self._cookie_clear_btn.set_sensitive(False)
         file_row.append(self._cookiefile_btn)
@@ -238,12 +237,24 @@ class Window(Adw.ApplicationWindow):
         file_row.append(self._cookie_clear_btn)
         pop_box.append(file_row)
 
+        separator = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
+        pop_box.append(separator)
+
+        language_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        self._language_label = Gtk.Label(label=t("language_label"), xalign=0, hexpand=True)
+        self._language_dd = Gtk.DropDown.new_from_strings(list(LANGUAGES.values()))
+        self._language_dd.set_selected(list(LANGUAGES).index(get_language()))
+        self._language_dd.connect("notify::selected", self._on_language_changed)
+        language_row.append(self._language_label)
+        language_row.append(self._language_dd)
+        pop_box.append(language_row)
+
         self._popover = Gtk.Popover()
         self._popover.set_child(pop_box)
 
         self._settings_btn = Gtk.MenuButton()
         self._settings_btn.set_icon_name("applications-system-symbolic")
-        self._settings_btn.set_tooltip_text("Configurações")
+        self._settings_btn.set_tooltip_text(t("settings_tooltip"))
         self._settings_btn.set_popover(self._popover)
         header.pack_end(self._settings_btn)
 
@@ -252,6 +263,49 @@ class Window(Adw.ApplicationWindow):
         )
         self._apply_cookie_mode()
         return header
+
+    def _on_language_changed(self, *_args):
+        lang = list(LANGUAGES)[self._language_dd.get_selected()]
+        if set_language(lang):
+            self._apply_language()
+
+    def _apply_language(self):
+        self._subtitle_label.set_text(t("subtitle"))
+        self._url_label.set_text(t("url_label"))
+        self._playlist_switch.set_title(t("playlist_toggle_title"))
+        self._playlist_switch.set_subtitle(t("playlist_toggle_subtitle"))
+        self._quality_label.set_text(
+            t("resolution_label") if self._quality_is_video else t("quality_label")
+        )
+        self._format_label.set_text(t("format_label"))
+        self._save_label.set_text(t("save_label"))
+        self._folder_label.set_text(t("folder_selected").format(path=self._output_dir))
+        self._folder_button.set_label(t("folder_button"))
+        self._download_btn.set_label(t("add_to_queue"))
+        self._cancel_btn.set_label(t("cancel"))
+        self._settings_btn.set_tooltip_text(t("settings_tooltip"))
+        self._cookie_auto_title.set_text(t("cookie_auto_title"))
+        self._cookie_auto_hint.set_text(t("cookie_auto_subtitle"))
+        self._browser_label.set_text(t("browser_label"))
+        self._language_label.set_text(t("language_label"))
+        self._cookiefile_btn.set_label(t("cookies_file_button"))
+        self._cookie_clear_btn.set_label(t("cookie_clear"))
+        if not self._cookiefile:
+            self._cookiefile_label.set_text(t("cookies_none"))
+
+        # mantém a seleção do navegador ao reconstruir o dropdown
+        selected = self._browser_dd.get_selected()
+        self._browser_dd.set_model(
+            Gtk.StringList.new(browser_labels())
+        )
+        self._browser_dd.set_selected(selected)
+
+        if self._status_message:
+            self._status_label.set_text(self._status_message)
+        elif self._status_key:
+            self._status_label.set_text(t(f"status_{self._status_key}"))
+        else:
+            self._status_label.set_text(t("status_downloading"))
 
     def _apply_cookie_mode(self):
         """Mostra/esconde as opções conforme o modo de cookies escolhido."""
@@ -279,7 +333,7 @@ class Window(Adw.ApplicationWindow):
         except GLib.Error:
             return
         self._output_dir = folder.get_path()
-        self._folder_label.set_text(f"Pasta selecionada: {self._output_dir}")
+        self._folder_label.set_text(t("folder_selected").format(path=self._output_dir))
 
     def _on_cookie_mode_changed(self, *_args):
         self._apply_cookie_mode()
@@ -298,15 +352,15 @@ class Window(Adw.ApplicationWindow):
                 self._quality_dd.set_selected(self._audio_quality_index)
             self._quality_is_video = now_video
         if now_video:
-            self._quality_label.set_text("Resolução:")
+            self._quality_label.set_text(t("resolution_label"))
             self._quality_dd.set_sensitive(True)
         else:
-            self._quality_label.set_text("Qualidade:")
+            self._quality_label.set_text(t("quality_label"))
             self._quality_dd.set_sensitive(fmt != "wav")
 
     def _on_choose_cookiefile(self, *_args):
         dialog = Gtk.FileDialog.new()
-        dialog.set_title("Selecionar arquivo cookies.txt")
+        dialog.set_title(t("cookies_dialog_title"))
         cookie_filter = Gtk.FileFilter()
         cookie_filter.set_name("cookies.txt")
         cookie_filter.add_pattern("*.txt")
@@ -329,19 +383,19 @@ class Window(Adw.ApplicationWindow):
 
     def _on_clear_cookiefile(self, *_args):
         self._cookiefile = None
-        self._cookiefile_label.set_text("nenhum")
+        self._cookiefile_label.set_text(t("cookies_none"))
         self._cookie_clear_btn.set_sensitive(False)
 
     def _on_download(self, *_args):
         url = self._url_entry.get_text().strip()
         if not url:
-            self._set_status("error", "Cole uma URL do YouTube primeiro.")
+            self._set_status("error", t("error_need_url"))
             return
         if not is_valid_youtube_url(url):
-            self._set_status("error", "Essa URL não parece ser do YouTube.")
+            self._set_status("error", t("error_invalid_url"))
             return
         if not os.path.isdir(self._output_dir):
-            self._set_status("error", "Escolha uma pasta de destino válida.")
+            self._set_status("error", t("error_invalid_folder"))
             return
 
         item = self._make_item(url)
@@ -352,10 +406,10 @@ class Window(Adw.ApplicationWindow):
 
     def _make_item(self, url):
         if self._cookie_mode == "auto":
-            browser = BROWSER_LABELS[self._browser_dd.get_selected()].lower()
+            browser = BROWSER_IDS[self._browser_dd.get_selected()]
             cookiefile = None
         else:
-            browser = "nenhum"
+            browser = None
             cookiefile = self._cookiefile
         fmt = FORMAT_LABELS[self._format_dd.get_selected()].lower()
         if fmt == "mp4":
@@ -383,15 +437,13 @@ class Window(Adw.ApplicationWindow):
         if self._fetching_playlist:
             return
         self._fetching_playlist = True
-        self._set_status("info", "Obtendo lista de vídeos da playlist…")
+        self._set_status("info", t("playlist_fetching"))
 
         def worker():
             try:
                 entries = self._downloader.list_playlist(
                     item.url,
-                    cookies_from_browser=(
-                        None if item.browser == "nenhum" else item.browser
-                    ),
+                    cookies_from_browser=item.browser,
                     cookiefile=item.cookiefile,
                 )
                 error = None
@@ -410,15 +462,13 @@ class Window(Adw.ApplicationWindow):
                 Exception(error)))
             return
         if not entries:
-            self._set_status(
-                "error", "A playlist está vazia ou não pôde ser lida."
-            )
+            self._set_status("error", t("error_playlist_empty"))
             return
         self._show_playlist_dialog(item, entries)
 
     def _show_playlist_dialog(self, item, entries):
         dialog = Adw.Dialog()
-        dialog.set_title("Selecionar vídeos")
+        dialog.set_title(t("dialog_select_title"))
         dialog.set_content_width(440)
         dialog.set_content_height(500)
 
@@ -453,8 +503,8 @@ class Window(Adw.ApplicationWindow):
                          margin_top=10, margin_bottom=10,
                          margin_start=12, margin_end=12)
         count_label = Gtk.Label(xalign=0, hexpand=True)
-        cancel_btn = Gtk.Button(label="Cancelar")
-        ok_btn = Gtk.Button(label="Baixar selecionados")
+        cancel_btn = Gtk.Button(label=t("cancel"))
+        ok_btn = Gtk.Button(label=t("dialog_download_selected"))
         ok_btn.add_css_class("suggested-action")
         bottom.append(count_label)
         bottom.append(cancel_btn)
@@ -463,7 +513,8 @@ class Window(Adw.ApplicationWindow):
 
         def update_count(*_args):
             n = sum(1 for check, _e in checks if check.get_active())
-            count_label.set_text(f"{n} de {len(checks)} selecionado(s)")
+            count_label.set_text(t("dialog_selected_count").format(
+                n=n, total=len(checks)))
             ok_btn.set_sensitive(n > 0)
 
         update_count()
@@ -535,7 +586,7 @@ class Window(Adw.ApplicationWindow):
             self._queue.remove(item)
             self._queue_list.remove(item.row)
         self._queue_scroll.set_visible(False)
-        self._set_status("cancelled", "Cancelando…")
+        self._set_status("cancelling")
 
     def _run_download(self, item):
         self._downloader.download(
@@ -549,9 +600,7 @@ class Window(Adw.ApplicationWindow):
             playlist=item.playlist,
             quality=item.quality,
             audio_format=item.fmt,
-            cookies_from_browser=(
-                None if item.browser == "nenhum" else item.browser
-            ),
+            cookies_from_browser=item.browser,
             cookiefile=item.cookiefile,
             selected=item.selected,
         )
@@ -573,14 +622,16 @@ class Window(Adw.ApplicationWindow):
         if title:
             if total_items > 1:
                 self._title_label.set_text(
-                    f"Baixando {item} de {total_items}: {title}"
+                    t("downloading_item").format(n=item, total=total_items, title=title)
                 )
             else:
-                self._title_label.set_text(f"Baixando: {title}")
+                self._title_label.set_text(t("downloading_title").format(title=title))
         self._progress.set_fraction(max(0.0, min(1.0, percent / 100.0)))
-        text = f"Baixando… {percent:.0f}%"
+        text = t("progress_downloading").format(percent=f"{percent:.0f}")
         if speed:
             text += f" ({speed})"
+        self._status_key = None
+        self._status_message = None
         self._status_label.set_text(text)
 
     def _apply_finished(self, result):
@@ -598,12 +649,12 @@ class Window(Adw.ApplicationWindow):
             self._progress.set_fraction(1.0)
             if path:
                 if result.get("playlist"):
-                    text = f"Arquivos salvos em: {path}"
-                    summary = "Playlist concluída"
+                    text = t("saved_folder").format(path=path)
+                    summary = t("notification_playlist_title")
                     body = os.path.basename(path.rstrip("/"))
                 else:
-                    text = f"Arquivo salvo: {path}"
-                    summary = "Música baixada"
+                    text = t("saved_file").format(path=path)
+                    summary = t("notification_music_title")
                     body = os.path.basename(path)
                 note = result.get("note")
                 if note:
@@ -628,7 +679,9 @@ class Window(Adw.ApplicationWindow):
             pass
 
     def _set_status(self, status, message=None):
-        self._status_label.set_text(message or STATUS_LABELS.get(status, status))
+        self._status_key = status
+        self._status_message = message
+        self._status_label.set_text(message or t(f"status_{status}"))
         if status == "error":
             self._status_label.add_css_class("error")
         else:
