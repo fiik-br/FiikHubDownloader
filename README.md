@@ -8,8 +8,14 @@ GTK4 + libadwaita, download com `yt-dlp` e conversão com `ffmpeg`.
 
 ## Sistemas suportados
 
-Linux com GTK4 e libadwaita. Testado no **Arch Linux**; qualquer distribuição
-com GTK4 ≥ 4.0 e libadwaita funciona:
+| Plataforma | Status | Como rodar |
+|---|---|---|
+| **Linux** (GTK4 ≥ 4.0 + libadwaita) — Arch, Debian/Ubuntu 24.04+, Fedora 39+ | Completo, testado | `./install.sh` |
+| **Windows 10/11** — via MSYS2 (UCRT64) | Experimental, funcional | `install.ps1` + `run.bat` |
+| **Android** (Android 7+) — APK nativo separado | Experimental | pasta `android/`, ver seção abaixo |
+
+Linux foi feito com **Arch Linux**; qualquer distribuição com GTK4 ≥ 4.0 e
+libadwaita funciona:
 
 | Distro | Pacotes necessários |
 |---|---|
@@ -17,13 +23,53 @@ com GTK4 ≥ 4.0 e libadwaita funciona:
 | Debian / Ubuntu (24.04+) | `python3 python3-gi python3-gi-cairo gir1.2-gtk-4.0 gir1.2-adw-1 ffmpeg yt-dlp` |
 | Fedora 39+ | `python3 python3-gobject gtk4 libadwaita ffmpeg yt-dlp` |
 
-Não funciona em Windows/macOS sem retrabalho (depende de `libadwaita` via GObject Introspection).
-
 ## Download
 
 ```bash
 git clone https://github.com/fiik-br/FiikHubDownloader.git
 cd FiikHubDownloader
+```
+
+## Windows (experimental)
+
+No Windows o app roda dentro do **MSYS2** (ambiente UCRT64), que fornece
+GTK4, libadwaita e FFmpeg como pacotes prontos. Requisito: Windows 10/11 com
+`winget` (ou MSYS2 instalado manualmente de <https://www.msys2.org/>).
+
+```powershell
+git clone https://github.com/fiik-br/FiikHubDownloader.git
+cd FiikHubDownloader
+.\install.ps1   # instala o MSYS2 se preciso, instala dependências e cria atalho
+.\run.bat       # executa
+```
+
+O `install.ps1` instala o MSYS2 via winget caso não exista, instala os
+pacotes `mingw-w64-ucrt-x86_64-*` necessários, verifica se o ambiente
+funciona e cria um atalho na área de trabalho. As notificações usam o
+toast nativo do Windows 10/11.
+
+## Android (APK nativo, experimental)
+
+Em `android/` existe um **APK nativo** separado, feito com KivyMD + yt-dlp —
+o mesmo motor de download do app de desktop. Não compartilha código GTK com
+a versão desktop, mas baixa da mesma forma.
+
+**Instalar no celular:** copie `android/bin/fiikhubdownloader-*-debug.apk`
+para o aparelho, ative "instalar apps de fontes desconhecidas" e abra. Os
+arquivos baixados ficam em `Android/data/com.fiikbr.fiikhubdownloader/files/Download`
+(visível pelo gerenciador de arquivos).
+
+**O que funciona:** fila de downloads, progresso, playlist inteira, áudio em
+M4A ou OPUS, vídeo MP4 de até 720p.
+**O que não funciona (ainda):** conversão de formato (sem FFmpeg no aparelho —
+nada de MP3/FLAC/WAV), seletor de pasta fora do diretório do app, cookies do
+navegador, seleção individual de itens da playlist.
+
+**Compilar você mesmo** (requer JDK 17+, Android SDK/NDK e `pip install buildozer`):
+
+```bash
+cd android
+buildozer android debug   # gera android/bin/fiikhubdownloader-*-debug.apk
 ```
 
 ## Instalação (Arch Linux)
@@ -82,10 +128,13 @@ FiikHubDownloader/
 ├── app.py                        # Interface GTK4/libadwaita
 ├── downloader.py                 # Lógica de download (yt-dlp + ffmpeg)
 ├── i18n.py                       # Traduções (en, pt-BR, es)
-├── run.sh                        # Executa o app (venv ou python do sistema)
+├── run.sh                        # Executa o app no Linux (venv ou python do sistema)
+├── run.bat                       # Executa o app no Windows (MSYS2)
 ├── install.sh                    # Instalador (Arch Linux) + atalho no menu
-├── fiikhubdownloader.desktop.in  # Template do atalho desktop
-├── assets/Icon.svg               # Ícone
+├── install.ps1                   # Instalador para Windows (MSYS2)
+├── fiikhubdownloader.desktop.in  # Template do atalho desktop (Linux)
+├── android/                      # App Android nativo (KivyMD + Buildozer)
+├── assets/                       # Ícone (SVG + ICO)
 ├── requirements.txt              # Dependências pip (yt-dlp, mutagen)
 └── LICENSE                       # MIT
 ```
