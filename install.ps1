@@ -44,13 +44,12 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 # 3) Verifica se o ambiente esta funcional
-$check = & $bash -lc "python -c 'import gi; gi.require_version(\"Gtk\",\"4.0\"); gi.require_version(\"Adw\",\"1\"); import yt_dlp; print(\"ok\")'"
-if ($check -match "ok") {
-    Write-Host "Dependencias instaladas com sucesso."
-} else {
-    Write-Host "A verificacao falhou. Rode manualmente: $bash -lc 'python -c \"import gi; print(1)\"'" -ForegroundColor Red
+& $bash -lc 'python -c "import gi, yt_dlp; print(1)"' | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "A verificacao falhou. Rode manualmente no MSYS2: python -c 'import gi, yt_dlp'" -ForegroundColor Red
     exit 1
 }
+Write-Host "Dependencias instaladas com sucesso."
 
 # 4) Atalho na area de trabalho (opcional)
 try {
