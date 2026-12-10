@@ -228,3 +228,6 @@ open.txt
 # Build do APK (gerado localmente)
 android/.buildozer/
 android/bin/
+
+# Buildozer usa o nome fixo buildozer.spec (nao e spec do PyInstaller)
+!android/buildozer.spec
