@@ -672,12 +672,28 @@ class Window(Adw.ApplicationWindow):
 
     @staticmethod
     def _notify(summary, body):
-        """Envia uma notificação desktop, se houver daemon de notificações."""
-        if not shutil.which("notify-send"):
+        """Envia uma notificação desktop, se a plataforma suportar."""
+        if shutil.which("notify-send"):
+            cmd = ["notify-send", "-a", APP_TITLE, summary, body]
+        elif sys.platform == "win32":
+            esc = lambda s: str(s).replace("'", "''")
+            script = (
+                "[Windows.UI.Notifications.ToastNotificationManager, "
+                "Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null;"
+                "$t = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent(1);"
+                "$t.GetElementsByTagName('text').Item(0).AppendChild("
+                f"$t.CreateTextNode('{esc(summary)}')) | Out-Null;"
+                "$t.GetElementsByTagName('text').Item(1).AppendChild("
+                f"$t.CreateTextNode('{esc(body)}')) | Out-Null;"
+                "$toast = [Windows.UI.Notifications.ToastNotification]::new($t);"
+                "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('FiikHubDownloader').Show($toast)"
+            )
+            cmd = ["powershell", "-NoProfile", "-Command", script]
+        else:
             return
         try:
             subprocess.Popen(
-                ["notify-send", "-a", APP_TITLE, summary, body],
+                cmd,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
