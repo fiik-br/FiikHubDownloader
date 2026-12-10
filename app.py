@@ -61,7 +61,13 @@ class Window(Adw.ApplicationWindow):
         self._downloader = downloader
         self._alive = True
         self._downloading = False
-        self._output_dir = os.path.expanduser("~/Downloads")
+        # FIIK_OUTPUT_DIR permite definir a pasta inicial (útil no Android/Termux,
+        # onde o seletor de pastas GTK não funciona e ~/Downloads nem sempre existe)
+        default_dir = (os.environ.get("FIIK_OUTPUT_DIR")
+                       or os.path.expanduser("~/Downloads"))
+        if not os.path.isdir(default_dir):
+            default_dir = os.path.expanduser("~")
+        self._output_dir = default_dir
         self._cookiefile = None
         self._cookie_mode = "auto"  # "auto" (navegador) ou "file" (.txt)
         self._queue = []
