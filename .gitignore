@@ -224,3 +224,7 @@ __marimo__/
 
 # Local session helper
 open.txt
+
+# Build do APK (gerado localmente)
+android/.buildozer/
+android/bin/
