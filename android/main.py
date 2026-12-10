@@ -110,8 +110,11 @@ class FiikHubApp(App):
                                 height=dp(46), spacing=dp(8))
         self.playlist_check = CheckBox(size_hint=(None, 1), width=dp(44))
         self.playlist_check.active = False
+        playlist_label = Label(text="Baixar playlist inteira",
+                               halign="left", valign="middle")
+        playlist_label.bind(size=playlist_label.setter("text_size"))
         options_row.add_widget(self.playlist_check)
-        options_row.add_widget(Label(text="Baixar playlist inteira"))
+        options_row.add_widget(playlist_label)
         root.add_widget(options_row)
 
         format_row = BoxLayout(orientation="horizontal", size_hint_y=None,
@@ -125,7 +128,10 @@ class FiikHubApp(App):
         root.add_widget(format_row)
 
         self.status_label = Label(text=f"Pasta de destino: {default_out_dir()}",
-                                  size_hint_y=None, height=dp(28), font_size="12sp")
+                                  size_hint_y=None, height=dp(28), font_size="12sp",
+                                  size_hint_x=1, shorten=True, shorten_from="left",
+                                  halign="left", valign="middle")
+        self.status_label.bind(size=self.status_label.setter("text_size"))
         root.add_widget(self.status_label)
 
         self.progress = ProgressBar(max=100, value=0, size_hint_y=None, height=dp(8))
