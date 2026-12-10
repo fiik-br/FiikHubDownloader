@@ -7,16 +7,17 @@ source.dir = .
 source.include_exts = py,png
 version = 1.0
 
-requirements = python3,kivy,kivymd,yt-dlp,pillow
+requirements = python3,kivy,yt-dlp
 
 orientation = portrait
 fullscreen = 0
 icon.filename = icon.png
 presplash.filename = icon.png
 
-# Se o SDK/NDK do Android estiver em outro lugar, descomente e ajuste:
-android.sdk_path = /home/kiri/.buildozer-android-sdk
-android.ndk_path = /home/kiri/.buildozer-android-sdk/ndk/27.1.12297006
+# Se o SDK/NDK do Android estiver em outro lugar, descomente e ajuste
+# (nesta máquina de build: ~/.buildozer-android-sdk com symlinks):
+# android.sdk_path = /caminho/do/android-sdk
+# android.ndk_path = /caminho/do/android-sdk/ndk/<versao>
 
 android.permissions = INTERNET, ACCESS_NETWORK_STATE, WAKE_LOCK
 android.api = 35
