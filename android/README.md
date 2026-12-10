@@ -58,9 +58,10 @@ arm64 + x86_64).
    (ou apenas rode de novo após apagar esse diretório; o buildozer o recria,
    mas pode corromper de novo. Mais seguro: manter um venv funcional).
 2. **wheels `android_*` são rejeitados pelo `pip install` final** (bug do
-   p4a: instala sem `--platform`). Workaround: patch em
-   `pythonforandroid/build.py` para passar `--platform=android_24_<abi>`
-   `--python-version` e `--only-binary=:all:` para o `pip install` final.
+   p4a: instala sem `--platform`). O patch está em
+   `android/patches/p4a-pip-platform.patch` e pode ser aplicado ao checkout do
+   python-for-android dentro do build:
+   `cd android/.buildozer/android/platform/python-for-android && git apply ../../../patches/p4a-pip-platform.patch`
 3. O `sdkmanager` atual (cmdline-tools 24) usa saída diferente do que o
    buildozer 1.6 espera; o build usa `android.skip_update = True` porque o
    SDK já está completo (build-tools 37, platforms 35/36/37, NDK 27.1).

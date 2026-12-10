@@ -1,0 +1,33 @@
+diff --git a/pythonforandroid/build.py b/pythonforandroid/build.py
+index d88fdb1f..9ff245a0 100644
+--- a/pythonforandroid/build.py
++++ b/pythonforandroid/build.py
+@@ -924,10 +924,25 @@ def run_pymodules_install(ctx, arch, modules, project_dir=None,
+                 "changes / workarounds."
+             )
+ 
++            # FIX(fiikhub): o pip do host precisa das tags de plataforma do
++            # alvo; sem elas, wheels nativos (ex.: charset_normalizer
++            # android_24_arm64_v8a) sao rejeitados como
++            # "not a supported wheel on this platform".
++            try:
++                _host = Recipe.get_recipe("hostpython3", ctx)
++                _pyver = _host.version
++            except Exception:
++                _pyver = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
++            _plat = " ".join(
++                "--platform=" + t
++                for t in PyProjectRecipe.get_wheel_platform_tags(arch.arch, ctx)
++            )
+             shprint(sh.bash, '-c', (
+-                "venv/bin/pip " +
+-                "install -v --target '{0}' --no-deps -r requirements.txt"
+-            ).format(ctx.get_site_packages_dir(arch).replace("'", "'\"'\"'")),
++                "venv/bin/pip "
++                "install -v --target '{0}' --no-deps --only-binary=:all: "
++                "{1} --python-version {2} -r requirements.txt"
++            ).format(ctx.get_site_packages_dir(arch).replace("'", "'\"'\"'"),
++                     _plat, _pyver),
+                     _env=copy.copy(env))
+ 
+         # Afterwards, run setup.py if present:
