@@ -13,7 +13,6 @@ from kivy.app import App
 from kivy.clock import Clock
 from kivy.core.clipboard import Clipboard
 from kivy.metrics import dp
-from kivy.properties import StringProperty
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
 from kivy.uix.checkbox import CheckBox
@@ -24,24 +23,32 @@ from kivy.uix.scrollview import ScrollView
 from kivy.uix.spinner import Spinner
 from kivy.uix.textinput import TextInput
 
+def default_out_dir():
+    candidates = []
+    env_dir = os.environ.get("FIIK_OUTPUT_DIR")
+    if env_dir:
+        candidates.append(env_dir)
+    try:  # caminho dentro do Android (privado do app, sempre gravável)
+        from android.storage import app_storage_path
+        candidates.append(os.path.join(app_storage_path(), "Download"))
+    except Exception as exc:
+        print(f"[fiikhub] android.storage indisponível: {exc!r}")
+    candidates.append(os.path.join(os.path.expanduser("~"), "Downloads"))
+    for path in candidates:
+        try:
+            os.makedirs(path, exist_ok=True)
+            return path
+        except OSError as exc:
+            print(f"[fiikhub] não foi possível usar {path}: {exc!r}")
+    return candidates[-1]
+
+
 try:  # só existe dentro do APK
-    from android import storage
-
-    def default_out_dir():
-        path = os.path.join(storage.app_storage_path(), "Download")
-        os.makedirs(path, exist_ok=True)
-        return path
-
     from android.toast import toast as android_toast
 
     def toast(msg):
         android_toast(msg)
 except Exception:  # fora do Android (ex.: teste no desktop)
-    def default_out_dir():
-        path = os.environ.get("FIIK_OUTPUT_DIR") or os.path.expanduser("~/Downloads")
-        os.makedirs(path, exist_ok=True)
-        return path
-
     def toast(msg):
         print("[toast]", msg)
 
